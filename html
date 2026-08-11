@@ -1,0 +1,1002 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getAuth, 
+  signInWithCustomToken, 
+  signInAnonymously, 
+  onAuthStateChanged 
+} from 'firebase/auth';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  setDoc, 
+  updateDoc, 
+  deleteDoc, 
+  onSnapshot 
+} from 'firebase/firestore';
+import { 
+  Users, DollarSign, Calculator, Plus, Trash2, Edit3, CheckCircle2, 
+  AlertCircle, Clock, Share2, Search, RefreshCw, FileText, X, Shield, 
+  Award, Sliders, PieChart, Cloud, UserPlus, Check, CheckCheck, Lock
+} from 'lucide-react';
+
+// Inicialización de Firebase con configuración del entorno
+const firebaseConfig = typeof __firebase_config !== 'undefined'
+  ? JSON.parse(__firebase_config)
+  : { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" };
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'gala-odontologia-udd-2026';
+
+// Formateador oficial de Pesos Chilenos (CLP)
+const formatCLP = (amount) => {
+  return new Intl.NumberFormat('es-CL', {
+    style: 'currency',
+    currency: 'CLP',
+    maximumFractionDigits: 0
+  }).format(Math.round(amount || 0));
+};
+
+// Ítems iniciales tomados directamente de la cotización Hacienda Patagonia
+const INITIAL_EXPENSES = [
+  { id: 'exp_1', name: 'Menú Básico (Cena, Entrada, Postre, Bebida/Vino)', category: 'Banquetería', cost: 25700, isPerPax: true, appliesIVA: true, active: true },
+  { id: 'exp_2', name: 'Servicio Trasnoche (Consomé, Barros Luco, etc.)', category: 'Banquetería', cost: 3200, isPerPax: true, appliesIVA: true, active: true },
+  { id: 'exp_3', name: 'Barra Libre Superior (Ilimitada)', category: 'Banquetería', cost: 21500, isPerPax: true, appliesIVA: true, active: true },
+  { id: 'exp_4', name: 'Arriendo Salón Gran Aysén', category: 'Lugar', cost: 1500000, isPerPax: false, appliesIVA: true, active: true },
+  { id: 'exp_5', name: 'Servicios Técnicos (DJ, Amplificación, Iluminación)', category: 'Audiovisual', cost: 495000, isPerPax: false, appliesIVA: true, active: true },
+  { id: 'exp_6', name: 'Podio de Madera con Logo', category: 'Mobiliario', cost: 20000, isPerPax: false, appliesIVA: true, active: true }
+];
+
+// Lista inicial de 41 asistentes (36 estudiantes pagantes + 5 profesores invitados)
+const INITIAL_ATTENDEES = [
+  // 5 Profesores invitados (No pagan cuota)
+  { id: 'p1', name: 'Dr. Ricardo Morales', role: 'professor', status: 'invited', amountPaid: 0, note: 'Docente Decanato' },
+  { id: 'p2', name: 'Dra. Patricia Soto', role: 'professor', status: 'invited', amountPaid: 0, note: 'Docente Odontopediatría' },
+  { id: 'p3', name: 'Dr. Fernando Silva', role: 'professor', status: 'invited', amountPaid: 0, note: 'Docente Cirugía' },
+  { id: 'p4', name: 'Dra. Camila Fuenzalida', role: 'professor', status: 'invited', amountPaid: 0, note: 'Coordinadora Módulo' },
+  { id: 'p5', name: 'Dr. Gonzalo Araya', role: 'professor', status: 'invited', amountPaid: 0, note: 'Tutor Clínico' },
+
+  // 36 Estudiantes (Pagantes)
+  { id: 's1', name: 'Esperanza Vera', role: 'student', status: 'paid', amountPaid: 135000, note: 'Organizadora' },
+  { id: 's2', name: 'Ignacio Tapia', role: 'student', status: 'paid', amountPaid: 135000, note: 'Transferencia 12/08' },
+  { id: 's3', name: 'Valentina Muñoz', role: 'student', status: 'partial', amountPaid: 70000, note: 'Abono 1ra cuota' },
+  { id: 's4', name: 'Matías Contreras', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's5', name: 'Sofía Rojas', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's6', name: 'Lucas Benítez', role: 'student', status: 'partial', amountPaid: 80000, note: 'Pendiente saldo' },
+  { id: 's7', name: 'Camila Sepúlveda', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's8', name: 'Gabriel Espinoza', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's9', name: 'Fernanda Castillo', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's10', name: 'Diego Araya', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's11', name: 'Isidora Palma', role: 'student', status: 'partial', amountPaid: 65000, note: '' },
+  { id: 's12', name: 'Tomás Valenzuela', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's13', name: 'Antonia Godoy', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's14', name: 'Benjamin Navarro', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's15', name: 'Constanza Paredes', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's16', name: 'Felipe Lagos', role: 'student', status: 'partial', amountPaid: 50000, note: '' },
+  { id: 's17', name: 'Javiera Carrasco', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's18', name: 'Joaquín Fuentes', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's19', name: 'Catalina Pizarro', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's20', name: 'Maximiliano Bravo', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's21', name: 'Martina Orellana', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's22', name: 'Vicente Gallardo', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's23', name: 'Paula Saavedra', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's24', name: 'Sebastián Vera', role: 'student', status: 'partial', amountPaid: 70000, note: '' },
+  { id: 's25', name: 'Francisca Salinas', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's26', name: 'Nicolás Sanhueza', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's27', name: 'Daniela Parra', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's28', name: 'Gonzalo Henríquez', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's29', name: 'Amanda Molina', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's30', name: 'Cristóbal Guzmán', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's31', name: 'Florencia Vidal', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's32', name: 'Renato Bustos', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's33', name: 'Maite Reyes', role: 'student', status: 'paid', amountPaid: 135000, note: '' },
+  { id: 's34', name: 'Esteban Miranda', role: 'student', status: 'pending', amountPaid: 0, note: '' },
+  { id: 's35', name: 'Isabel Riquelme', role: 'student', status: 'partial', amountPaid: 60000, note: '' },
+  { id: 's36', name: 'Álvaro Figueroa', role: 'student', status: 'pending', amountPaid: 0, note: '' }
+];
+
+export default function App() {
+  // --- ESTADOS NUBE Y AUTENTICACIÓN ---
+  const [user, setUser] = useState(null);
+  const [expenses, setExpenses] = useState([]);
+  const [attendees, setAttendees] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Banderas para sembrado inicial
+  const expensesSeeded = useRef(false);
+  const attendeesSeeded = useRef(false);
+
+  // Navegación
+  const [activeTab, setActiveTab] = useState('summary');
+  const [copied, setCopied] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  // Filtros
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterRole, setFilterRole] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+
+  // Modales
+  const [showAddExpense, setShowAddExpense] = useState(false);
+  const [showAddAttendee, setShowAddAttendee] = useState(false);
+  const [editingAttendee, setEditingAttendee] = useState(null);
+
+  // Formularios
+  const [newExpense, setNewExpense] = useState({ name: '', category: 'Otros', cost: '', isPerPax: false, appliesIVA: true });
+  const [newAttendee, setNewAttendee] = useState({ name: '', role: 'student', status: 'pending', amountPaid: 0, note: '' });
+
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  // 1. Autenticación Anónima/Token en Firebase
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Error al autenticar:", err);
+      }
+    };
+
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // 2. Escuchar Gastos en Tiempo Real (Colección pública)
+  useEffect(() => {
+    if (!user) return;
+
+    const expensesRef = collection(db, 'artifacts', appId, 'public', 'data', 'expenses');
+    const unsubscribe = onSnapshot(expensesRef, 
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach(doc => {
+          list.push({ id: doc.id, ...doc.data() });
+        });
+
+        if (list.length === 0 && !expensesSeeded.current) {
+          expensesSeeded.current = true;
+          seedExpenses();
+        } else {
+          setExpenses(list);
+        }
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Error en gastos:", error);
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // 3. Escuchar Asistentes en Tiempo Real (Colección pública)
+  useEffect(() => {
+    if (!user) return;
+
+    const attendeesRef = collection(db, 'artifacts', appId, 'public', 'data', 'attendees');
+    const unsubscribe = onSnapshot(attendeesRef, 
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach(doc => {
+          list.push({ id: doc.id, ...doc.data() });
+        });
+
+        if (list.length === 0 && !attendeesSeeded.current) {
+          attendeesSeeded.current = true;
+          seedAttendees();
+        } else {
+          setAttendees(list);
+        }
+      },
+      (error) => {
+        console.error("Error en asistentes:", error);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // Sembrar datos iniciales en la nube si está vacía
+  const seedExpenses = async () => {
+    try {
+      for (const item of INITIAL_EXPENSES) {
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'expenses', item.id);
+        await setDoc(docRef, item);
+      }
+    } catch (e) {
+      console.error("Error sembrando gastos:", e);
+    }
+  };
+
+  const seedAttendees = async () => {
+    try {
+      for (const item of INITIAL_ATTENDEES) {
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'attendees', item.id);
+        await setDoc(docRef, item);
+      }
+    } catch (e) {
+      console.error("Error sembrando asistentes:", e);
+    }
+  };
+
+  // --- CÁLCULOS MATEMÁTICOS ---
+  const counts = useMemo(() => {
+    const totalPax = attendees.length;
+    const professors = attendees.filter(a => a.role === 'professor').length;
+    const payingStudents = attendees.filter(a => a.role === 'student').length;
+    return { totalPax, professors, payingStudents };
+  }, [attendees]);
+
+  const totals = useMemo(() => {
+    let netTotal = 0;
+    let totalIVA = 0;
+
+    expenses.forEach(item => {
+      if (!item.active) return;
+      const mult = item.isPerPax ? counts.totalPax : 1;
+      const baseCost = item.cost * mult;
+      netTotal += baseCost;
+      if (item.appliesIVA) totalIVA += baseCost * 0.19;
+    });
+
+    const grandTotal = netTotal + totalIVA;
+    const quotaPerStudent = counts.payingStudents > 0 
+      ? Math.ceil(grandTotal / counts.payingStudents) 
+      : 0;
+
+    const totalCollected = attendees.reduce((acc, curr) => acc + (Number(curr.amountPaid) || 0), 0);
+    const pendingToCollect = Math.max(0, grandTotal - totalCollected);
+    const progressPercent = grandTotal > 0 ? Math.min(100, (totalCollected / grandTotal) * 100) : 0;
+
+    return {
+      netTotal,
+      totalIVA,
+      grandTotal,
+      quotaPerStudent,
+      totalCollected,
+      pendingToCollect,
+      progressPercent
+    };
+  }, [expenses, counts, attendees]);
+
+  // --- OPERACIONES FIRESTORE (NUBE) ---
+
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    if (!newExpense.name || !newExpense.cost || !user) return;
+
+    const id = `exp_${Date.now()}`;
+    const item = {
+      id,
+      name: newExpense.name,
+      category: newExpense.category,
+      cost: parseFloat(newExpense.cost),
+      isPerPax: newExpense.isPerPax,
+      appliesIVA: newExpense.appliesIVA,
+      active: true
+    };
+
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'expenses', id), item);
+      setNewExpense({ name: '', category: 'Otros', cost: '', isPerPax: false, appliesIVA: true });
+      setShowAddExpense(false);
+      notify("Gasto agregado a la nube correctamente");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const toggleExpenseActive = async (item) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'expenses', item.id), {
+        active: !item.active
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteExpense = async (id) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'expenses', id));
+      notify("Gasto eliminado");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleAddAttendee = async (e) => {
+    e.preventDefault();
+    if (!newAttendee.name || !user) return;
+
+    const id = `att_${Date.now()}`;
+    const attendee = {
+      id,
+      name: newAttendee.name,
+      role: newAttendee.role,
+      status: newAttendee.role === 'professor' ? 'invited' : newAttendee.status,
+      amountPaid: newAttendee.role === 'professor' ? 0 : parseFloat(newAttendee.amountPaid || 0),
+      note: newAttendee.note || ''
+    };
+
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'attendees', id), attendee);
+      setNewAttendee({ name: '', role: 'student', status: 'pending', amountPaid: 0, note: '' });
+      setShowAddAttendee(false);
+      notify("Asistente registrado en la nube");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleUpdateAttendee = async (e) => {
+    e.preventDefault();
+    if (!editingAttendee || !user) return;
+
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'attendees', editingAttendee.id), editingAttendee);
+      setEditingAttendee(null);
+      notify("Registro de pago actualizado");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteAttendee = async (id) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'attendees', id));
+      notify("Asistente eliminado");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleResetData = async () => {
+    if (!user) return;
+    if (window.confirm('¿Deseas reiniciar todos los datos a la cotización inicial de Hacienda Patagonia?')) {
+      try {
+        // Borrar existentes
+        for (const e of expenses) {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'expenses', e.id));
+        }
+        for (const a of attendees) {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'attendees', a.id));
+        }
+        // Resembrar
+        await seedExpenses();
+        await seedAttendees();
+        notify("Datos reiniciados correctamente");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  // Copiar resumen formateado para enviar por WhatsApp
+  const handleCopyWhatsApp = () => {
+    const text = `🎉 *GALA MEDIO ODONTOLOGÍA UDD 2026* 🎉\n` +
+      `📍 *Lugar:* Hacienda Patagonia (Salón Gran Aysén)\n` +
+      `👥 *Asistentes Totales:* ${counts.totalPax} pax (${counts.payingStudents} alumnos + ${counts.professors} profes invitados)\n\n` +
+      `💰 *RESUMEN DE CUOTA*\n` +
+      `• Total Evento con IVA: ${formatCLP(totals.grandTotal)}\n` +
+      `• *Valor Cuota por Estudiante:* ${formatCLP(totals.quotaPerStudent)}\n` +
+      `• Total Recaudado: ${formatCLP(totals.totalCollected)} (${totals.progressPercent.toFixed(1)}%)\n\n` +
+      `📌 Por favor realizar sus abonos o pago total a la brevedad.\n` +
+      `Dudas o comprobantes con Esperanza Vera.`;
+
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 3000);
+  };
+
+  const filteredAttendees = useMemo(() => {
+    return attendees.filter(item => {
+      const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                            (item.note && item.note.toLowerCase().includes(searchTerm.toLowerCase()));
+      const matchesRole = filterRole === 'all' || item.role === filterRole;
+      const matchesStatus = filterStatus === 'all' || item.status === filterStatus;
+      return matchesSearch && matchesRole && matchesStatus;
+    });
+  }, [attendees, searchTerm, filterRole, filterStatus]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-4">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-400 mb-4"></div>
+        <p className="text-sm font-semibold tracking-wide text-slate-300">Cargando datos sincronizados en la nube...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-12">
+      
+      {/* NOTIFICACIÓN TOAST */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs px-4 py-3 rounded-xl shadow-2xl border border-slate-700 flex items-center gap-2 animate-bounce">
+          <Check className="text-emerald-400" size={16} />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* HEADER PRINCIPAL */}
+      <header className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-xl border-b border-amber-500/30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase tracking-wider mb-1">
+                <Shield size={14} /> Organización Gala 2026 • Odontología UDD
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
+                Calculadora & Control de Gastos
+              </h1>
+              <div className="flex items-center gap-2 text-slate-300 text-xs mt-1">
+                <span>Hacienda Patagonia (Salón Gran Aysén)</span>
+                <span>•</span>
+                <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                  <Cloud size={14} /> Sincronizado en la nube (100% Gratis)
+                </span>
+              </div>
+            </div>
+
+            {/* BOTONES DE ACCIÓN */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={handleCopyWhatsApp}
+                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2.5 rounded-xl shadow transition text-xs sm:text-sm"
+              >
+                {copied ? <CheckCheck size={18} /> : <Share2 size={18} />}
+                <span>{copied ? '¡Copiado para WhatsApp!' : 'Copiar Resumen'}</span>
+              </button>
+
+              <button
+                onClick={handleResetData}
+                title="Reiniciar datos iniciales"
+                className="p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 transition"
+              >
+                <RefreshCw size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* TARJETAS RESUMEN TOP */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mt-6">
+            <div className="bg-slate-800/80 backdrop-blur border border-slate-700 p-4 rounded-xl">
+              <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Costo Total Evento</div>
+              <div className="text-xl sm:text-2xl font-black text-amber-400 mt-1">
+                {formatCLP(totals.grandTotal)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Neto: {formatCLP(totals.netTotal)} (+19% IVA)</div>
+            </div>
+
+            <div className="bg-slate-800/80 backdrop-blur border border-indigo-500/40 p-4 rounded-xl">
+              <div className="text-[11px] font-medium text-indigo-300 uppercase tracking-wider">Cuota x Estudiante</div>
+              <div className="text-xl sm:text-2xl font-black text-white mt-1">
+                {formatCLP(totals.quotaPerStudent)}
+              </div>
+              <div className="text-[11px] text-indigo-200/80 mt-0.5">{counts.payingStudents} alumnos pagantes</div>
+            </div>
+
+            <div className="bg-slate-800/80 backdrop-blur border border-slate-700 p-4 rounded-xl">
+              <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Total Recaudado</div>
+              <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
+                {formatCLP(totals.totalCollected)}
+              </div>
+              <div className="text-[11px] text-emerald-400/80 mt-0.5">Faltan: {formatCLP(totals.pendingToCollect)}</div>
+            </div>
+
+            <div className="bg-slate-800/80 backdrop-blur border border-slate-700 p-4 rounded-xl">
+              <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Asistentes Totales</div>
+              <div className="text-xl sm:text-2xl font-black text-white mt-1">
+                {counts.totalPax} <span className="text-xs font-normal text-slate-400">pax</span>
+              </div>
+              <div className="text-[11px] text-slate-300 mt-0.5">
+                {counts.payingStudents} Alumnos + <span className="text-purple-300 font-semibold">{counts.professors} Profes</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* BARRA DE NAVEGACIÓN */}
+      <div className="sticky top-0 z-20 bg-white border-b border-slate-200 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <nav className="flex space-x-2 sm:space-x-8 overflow-x-auto py-2 text-xs sm:text-sm scrollbar-none">
+            <button
+              onClick={() => setActiveTab('summary')}
+              className={`flex items-center gap-2 py-2.5 px-3 border-b-2 font-medium whitespace-nowrap transition ${
+                activeTab === 'summary' ? 'border-indigo-600 text-indigo-600 font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <PieChart size={16} /> Resumen General
+            </button>
+
+            <button
+              onClick={() => setActiveTab('expenses')}
+              className={`flex items-center gap-2 py-2.5 px-3 border-b-2 font-medium whitespace-nowrap transition ${
+                activeTab === 'expenses' ? 'border-indigo-600 text-indigo-600 font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Calculator size={16} /> Gastos Evento ({expenses.filter(e => e.active).length})
+            </button>
+
+            <button
+              onClick={() => setActiveTab('attendees')}
+              className={`flex items-center gap-2 py-2.5 px-3 border-b-2 font-medium whitespace-nowrap transition ${
+                activeTab === 'attendees' ? 'border-indigo-600 text-indigo-600 font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users size={16} /> Registro Asistentes ({attendees.length})
+            </button>
+
+            <button
+              onClick={() => setActiveTab('simulator')}
+              className={`flex items-center gap-2 py-2.5 px-3 border-b-2 font-medium whitespace-nowrap transition ${
+                activeTab === 'simulator' ? 'border-indigo-600 text-indigo-600 font-bold' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sliders size={16} /> Simulador de Cuota
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      {/* CONTENIDO PRINCIPAL DE PESTAÑAS */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+        
+        {/* PESTAÑA 1: RESUMEN GENERAL */}
+        {activeTab === 'summary' && (
+          <div className="space-y-6">
+            
+            {/* PROGRESO DE COBRO */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+              <div className="flex justify-between items-center mb-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <CheckCircle2 className="text-emerald-500" size={18} /> Progreso de Recaudación
+                  </h3>
+                  <p className="text-slate-500 text-xs">Monto reunido en la cuenta de la gala</p>
+                </div>
+                <span className="text-2xl font-black text-emerald-600">
+                  {totals.progressPercent.toFixed(1)}%
+                </span>
+              </div>
+
+              <div className="w-full bg-slate-100 h-3.5 rounded-full overflow-hidden p-0.5 border border-slate-200">
+                <div 
+                  className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${totals.progressPercent}%` }}
+                ></div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 mt-4 text-center">
+                <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
+                  <div className="text-[11px] text-slate-500">Recaudado</div>
+                  <div className="text-sm sm:text-base font-bold text-emerald-600">{formatCLP(totals.totalCollected)}</div>
+                </div>
+                <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
+                  <div className="text-[11px] text-slate-500">Pendiente</div>
+                  <div className="text-sm sm:text-base font-bold text-amber-600">{formatCLP(totals.pendingToCollect)}</div>
+                </div>
+                <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
+                  <div className="text-[11px] text-slate-500">Meta Total</div>
+                  <div className="text-sm sm:text-base font-bold text-slate-800">{formatCLP(totals.grandTotal)}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* TARJETAS INFORMATIVAS */}
+            <div className="grid md:grid-cols-2 gap-6">
+              
+              <div className="bg-amber-50/80 border border-amber-200 p-5 rounded-2xl">
+                <h4 className="font-bold text-amber-900 flex items-center gap-2 text-sm mb-3">
+                  <Clock className="text-amber-600" size={18} /> Condiciones de Pago Hacienda Patagonia
+                </h4>
+                <ul className="space-y-2 text-xs text-amber-950">
+                  <li>• <strong>Abono Reserva 30%:</strong> {formatCLP(totals.grandTotal * 0.3)} para asegurar la fecha.</li>
+                  <li>• <strong>Saldo 70%:</strong> Debe cancelarse al menos 4 días hábiles antes del evento.</li>
+                  <li>• <strong>Propina Sugerida (Ley 20.729):</strong> 10% voluntaria ({formatCLP(totals.netTotal * 0.1)} aprox. sobre neto).</li>
+                </ul>
+              </div>
+
+              <div className="bg-indigo-50/80 border border-indigo-200 p-5 rounded-2xl">
+                <h4 className="font-bold text-indigo-950 flex items-center gap-2 text-sm mb-2">
+                  <Shield className="text-indigo-600" size={18} /> Profesores Invitados ({counts.professors} Pax)
+                </h4>
+                <p className="text-xs text-indigo-900/80 mb-3">
+                  Los profesores son invitados especiales (cuota $0). El costo de banquetería se financia prorrateado entre los {counts.payingStudents} alumnos.
+                </p>
+                <div className="space-y-1">
+                  {attendees.filter(a => a.role === 'professor').map(prof => (
+                    <div key={prof.id} className="text-xs flex justify-between bg-white/80 px-2.5 py-1 rounded border border-indigo-100">
+                      <span className="font-semibold text-slate-800">{prof.name}</span>
+                      <span className="text-indigo-600">{prof.note || 'Profesor Invitado'}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+        )}
+
+        {/* PESTAÑA 2: GASTOS DEL EVENTO */}
+        {activeTab === 'expenses' && (
+          <div className="space-y-6">
+            
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Listado de Gastos del Evento</h2>
+                <p className="text-slate-500 text-xs">Los cambios guardados se sincronizan automáticamente con toda la comisión.</p>
+              </div>
+
+              <button
+                onClick={() => setShowAddExpense(true)}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-xl text-xs sm:text-sm"
+              >
+                <Plus size={16} /> Agregar Gasto Extra
+              </button>
+            </div>
+
+            {/* LISTA DE GASTOS */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-100">
+              {expenses.map((item) => {
+                const mult = item.isPerPax ? counts.totalPax : 1;
+                const net = item.cost * mult;
+                const iva = item.appliesIVA ? net * 0.19 : 0;
+                const totalItem = net + iva;
+
+                return (
+                  <div key={item.id} className={`p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${item.active ? 'bg-white' : 'bg-slate-50 opacity-60'}`}>
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={item.active}
+                        onChange={() => toggleExpenseActive(item)}
+                        className="mt-1 h-4 w-4 text-indigo-600 rounded cursor-pointer"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-900 text-sm">{item.name}</span>
+                          <span className="text-[10px] uppercase font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                            {item.category}
+                          </span>
+                          {item.isPerPax ? (
+                            <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
+                              Por Persona ({counts.totalPax} pax)
+                            </span>
+                          ) : (
+                            <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
+                              Costo Fijo
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-1">
+                          Precio Neto: {formatCLP(item.cost)} {item.isPerPax && `× ${counts.totalPax}`} {item.appliesIVA ? '(+19% IVA)' : '(Sin IVA)'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4">
+                      <div className="text-left sm:text-right">
+                        <div className="text-base font-extrabold text-slate-900">{formatCLP(totalItem)}</div>
+                        <div className="text-[10px] text-slate-400">Neto: {formatCLP(net)}</div>
+                      </div>
+
+                      <button
+                        onClick={() => handleDeleteExpense(item.id)}
+                        className="text-slate-400 hover:text-red-600 p-1.5 rounded-lg hover:bg-red-50"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+          </div>
+        )}
+
+        {/* PESTAÑA 3: ASISTENTES Y REGISTRO DE PAGOS */}
+        {activeTab === 'attendees' && (
+          <div className="space-y-6">
+            
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between gap-3">
+              <div className="flex flex-col sm:flex-row gap-2 flex-1">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
+                  <input
+                    type="text"
+                    placeholder="Buscar por nombre o nota..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <select
+                  value={filterRole}
+                  onChange={(e) => setFilterRole(e.target.value)}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm"
+                >
+                  <option value="all">Todos los Roles</option>
+                  <option value="student">Estudiantes Pagantes</option>
+                  <option value="professor">Profesores Invitados</option>
+                </select>
+
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value)}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm"
+                >
+                  <option value="all">Todos los Estados</option>
+                  <option value="paid">Pagado Total</option>
+                  <option value="partial">Abonado Parcial</option>
+                  <option value="pending">Pendiente</option>
+                </select>
+              </div>
+
+              <button
+                onClick={() => setShowAddAttendee(true)}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap justify-center"
+              >
+                <UserPlus size={16} /> Agregar Asistente
+              </button>
+            </div>
+
+            {/* TABLA ASISTENTES */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                      <th className="p-3 font-semibold">Nombre</th>
+                      <th className="p-3 font-semibold">Rol</th>
+                      <th className="p-3 font-semibold">Estado</th>
+                      <th className="p-3 font-semibold text-right">Monto Pagado</th>
+                      <th className="p-3 font-semibold text-right">Saldo Pendiente</th>
+                      <th className="p-3 font-semibold text-center">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredAttendees.map((item) => {
+                      const pending = Math.max(0, totals.quotaPerStudent - (item.amountPaid || 0));
+
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50">
+                          <td className="p-3">
+                            <div className="font-bold text-slate-900">{item.name}</div>
+                            {item.note && <div className="text-[11px] text-slate-400">{item.note}</div>}
+                          </td>
+
+                          <td className="p-3">
+                            {item.role === 'professor' ? (
+                              <span className="bg-purple-100 text-purple-800 text-[10px] font-semibold px-2 py-0.5 rounded-full">Profesor</span>
+                            ) : (
+                              <span className="bg-slate-100 text-slate-700 text-[10px] px-2 py-0.5 rounded-full">Alumno</span>
+                            )}
+                          </td>
+
+                          <td className="p-3">
+                            {item.role === 'professor' ? (
+                              <span className="text-purple-700 font-semibold">Gratis</span>
+                            ) : item.status === 'paid' ? (
+                              <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                                <CheckCircle2 size={12} /> Pagado
+                              </span>
+                            ) : item.status === 'partial' ? (
+                              <span className="text-amber-700 font-semibold flex items-center gap-1">
+                                <Clock size={12} /> Abonado
+                              </span>
+                            ) : (
+                              <span className="text-red-700 font-semibold flex items-center gap-1">
+                                <AlertCircle size={12} /> Pendiente
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="p-3 text-right font-semibold">{item.role === 'professor' ? '-' : formatCLP(item.amountPaid)}</td>
+                          <td className="p-3 text-right font-bold">{item.role === 'professor' ? '-' : formatCLP(pending)}</td>
+
+                          <td className="p-3 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              {item.role === 'student' && (
+                                <button
+                                  onClick={() => setEditingAttendee(item)}
+                                  className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                                  title="Editar Registro de Pago"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteAttendee(item.id)}
+                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* PESTAÑA 4: SIMULADOR DE CUOTA */}
+        {activeTab === 'simulator' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Simulador de Cuota</h2>
+              <p className="text-slate-500 text-xs">Prueba distintos escenarios de cantidad de alumnos e invitados para proyectar la cuota.</p>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-6 bg-slate-50 p-6 rounded-2xl border border-slate-200 items-center">
+              <div className="space-y-4">
+                <div>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span>Estudiantes Pagantes:</span>
+                    <span className="text-indigo-600 font-bold">{counts.payingStudents} personas</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="15"
+                    max="60"
+                    value={counts.payingStudents}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value);
+                      const students = attendees.filter(a => a.role === 'student');
+                      const profs = attendees.filter(a => a.role === 'professor');
+
+                      if (val > students.length) {
+                        const diff = val - students.length;
+                        const added = Array.from({ length: diff }, (_, i) => ({
+                          id: `sim_s_${Date.now()}_${i}`,
+                          name: `Estudiante Extra ${students.length + i + 1}`,
+                          role: 'student',
+                          status: 'pending',
+                          amountPaid: 0
+                        }));
+                        setAttendees([...attendees, ...added]);
+                      } else if (val < students.length && val >= 1) {
+                        setAttendees([...profs, ...students.slice(0, val)]);
+                      }
+                    }}
+                    className="w-full accent-indigo-600 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-slate-900 text-white p-6 rounded-2xl text-center shadow-lg">
+                <span className="text-xs uppercase text-amber-400 font-bold">Cuota Proyectada Individual</span>
+                <div className="text-3xl font-black mt-1 text-white">{formatCLP(totals.quotaPerStudent)}</div>
+                <p className="text-[11px] text-slate-300 mt-1">Suma total a financiar: {formatCLP(totals.grandTotal)}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* MODAL: NUEVO GASTO */}
+      {showAddExpense && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-slate-900 text-sm">Nuevo Gasto</h3>
+              <button onClick={() => setShowAddExpense(false)}><X size={18} /></button>
+            </div>
+            <form onSubmit={handleAddExpense} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Nombre</label>
+                <input type="text" placeholder="Ej: Fotógrafo, Cotillón o Cabina 360" required value={newExpense.name} onChange={e => setNewExpense({...newExpense, name: e.target.value})} className="w-full p-2 border rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Valor Neto ($ CLP)</label>
+                <input type="number" placeholder="Ej: 150000" required value={newExpense.cost} onChange={e => setNewExpense({...newExpense, cost: e.target.value})} className="w-full p-2 border rounded-xl" />
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="isPerPax" checked={newExpense.isPerPax} onChange={e => setNewExpense({...newExpense, isPerPax: e.target.checked})} />
+                <label htmlFor="isPerPax">Costo Por Persona (x{counts.totalPax})</label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="submit" className="bg-indigo-600 text-white px-4 py-2 rounded-xl font-semibold">Guardar en la nube</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: NUEVO ASISTENTE */}
+      {showAddAttendee && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-slate-900 text-sm">Nuevo Asistente</h3>
+              <button onClick={() => setShowAddAttendee(false)}><X size={18} /></button>
+            </div>
+            <form onSubmit={handleAddAttendee} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Nombre Completo</label>
+                <input type="text" required value={newAttendee.name} onChange={e => setNewAttendee({...newAttendee, name: e.target.value})} className="w-full p-2 border rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Rol</label>
+                <select value={newAttendee.role} onChange={e => setNewAttendee({...newAttendee, role: e.target.value})} className="w-full p-2 border rounded-xl">
+                  <option value="student">Estudiante Pagante</option>
+                  <option value="professor">Profesor Invitado (Sin costo)</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="submit" className="bg-indigo-600 text-white px-4 py-2 rounded-xl font-semibold">Guardar en la nube</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDITAR PAGO */}
+      {editingAttendee && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-slate-900 text-sm">Actualizar Pago de {editingAttendee.name}</h3>
+              <button onClick={() => setEditingAttendee(null)}><X size={18} /></button>
+            </div>
+            <form onSubmit={handleUpdateAttendee} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Monto Pagado Acumulado ($)</label>
+                <input
+                  type="number"
+                  value={editingAttendee.amountPaid}
+                  onChange={e => {
+                    const paid = parseFloat(e.target.value || 0);
+                    let st = 'pending';
+                    if (paid >= totals.quotaPerStudent) st = 'paid';
+                    else if (paid > 0) st = 'partial';
+                    setEditingAttendee({ ...editingAttendee, amountPaid: paid, status: st });
+                  }}
+                  className="w-full p-2 border rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Notas / N° Transacción</label>
+                <input type="text" value={editingAttendee.note || ''} onChange={e => setEditingAttendee({ ...editingAttendee, note: e.target.value })} className="w-full p-2 border rounded-xl" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="submit" className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-semibold">Guardar Pago</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+
